@@ -1,0 +1,72 @@
+{"id": "a01", "split": "test", "question": "How long does a container get to shut down cleanly before it is force killed by default?", "answerable": true, "docs": ["pod-termination", "pod-lifecycle"], "answer": "30 seconds|30s"}
+{"id": "a02", "split": "dev", "question": "What is the biggest amount of data I can put in a ConfigMap?", "answerable": true, "docs": ["configuration/configmap"], "answer": "1 MiB"}
+{"id": "a03", "split": "test", "question": "Are Secrets encrypted when they are stored in etcd by default?", "answerable": true, "docs": ["secret"], "answer": "unencrypted"}
+{"id": "a04", "split": "dev", "question": "How large can a single Secret be?", "answerable": true, "docs": ["secret"], "answer": "1MiB|1 MiB"}
+{"id": "a05", "split": "test", "question": "If I set immutable on a ConfigMap, can I turn it back later?", "answerable": true, "docs": ["configmap"], "answer": "not possible to revert|only delete and recreate"}
+{"id": "a06", "split": "dev", "question": "Which Service type exposes the app on a static port of every node?", "answerable": true, "docs": ["service"], "answer": "NodePort"}
+{"id": "a07", "split": "test", "question": "What port range do NodePorts come from by default?", "answerable": true, "docs": ["service"], "answer": "30000-32767"}
+{"id": "a08", "split": "dev", "question": "How do I make a Service return the Pod IPs directly instead of a virtual IP?", "answerable": true, "docs": ["service"], "answer": "clusterIP.{0,40}None|headless"}
+{"id": "a09", "split": "test", "question": "What does a DaemonSet do when a new node joins the cluster?", "answerable": true, "docs": ["daemonset"], "answer": "nodes are added|added to the cluster"}
+{"id": "a10", "split": "dev", "question": "How many retries does a Job make before it is marked failed?", "answerable": true, "docs": ["job"], "answer": "backoffLimit.{0,160}\\b6\\b|set by default to 6"}
+{"id": "a11", "split": "test", "question": "How can I automatically delete finished Jobs after some time?", "answerable": true, "docs": ["job", "ttlafterfinished"], "answer": "ttlSecondsAfterFinished"}
+{"id": "a12", "split": "dev", "question": "What stops a CronJob from starting a run while the last one is still going?", "answerable": true, "docs": ["cron-jobs"], "answer": "Forbid"}
+{"id": "a13", "split": "test", "question": "In what order are StatefulSet pods deleted when scaling down?", "answerable": true, "docs": ["statefulset"], "answer": "reverse order|reverse ordinal"}
+{"id": "a14", "split": "dev", "question": "What are the three quality of service classes for Pods?", "answerable": true, "docs": ["pod-qos"], "answer": "BestEffort"}
+{"id": "a15", "split": "test", "question": "Which pods get evicted first when a node runs out of resources?", "answerable": true, "docs": ["pod-qos", "node-pressure"], "answer": "BestEffort"}
+{"id": "a16", "split": "dev", "question": "What happens to a container that goes over its memory limit?", "answerable": true, "docs": ["manage-resources"], "answer": "OOM|out of memory"}
+{"id": "a17", "split": "test", "question": "What happens when a container tries to use more CPU than its limit?", "answerable": true, "docs": ["manage-resources"], "answer": "throttl"}
+{"id": "a18", "split": "dev", "question": "What does 100m mean for CPU?", "answerable": true, "docs": ["manage-resources"], "answer": "millicpu|0\\.1 CPU|hundred milli"}
+{"id": "a19", "split": "test", "question": "Which probe decides if a Pod should receive traffic?", "answerable": true, "docs": ["probes", "pod-lifecycle"], "answer": "readiness probe.{0,200}(traffic|endpoint)|(traffic|endpoint).{0,200}readiness"}
+{"id": "a20", "split": "dev", "question": "What does the startup probe do to the other probes?", "answerable": true, "docs": ["probes", "pod-lifecycle"], "answer": "disabled|disables|does not execute|not.{0,40}until"}
+{"id": "a21", "split": "test", "question": "How do I stop regular pods from being scheduled on a certain node?", "answerable": true, "docs": ["taint"], "answer": "kubectl taint|NoSchedule"}
+{"id": "a22", "split": "dev", "question": "Which taint effect removes pods already running on the node?", "answerable": true, "docs": ["taint"], "answer": "NoExecute"}
+{"id": "a23", "split": "test", "question": "How do I spread replicas evenly across zones?", "answerable": true, "docs": ["topology-spread"], "answer": "topologySpreadConstraints|maxSkew"}
+{"id": "a24", "split": "dev", "question": "What happens to the volume when a PVC with the Retain policy is deleted?", "answerable": true, "docs": ["persistent-volumes"], "answer": "manual reclamation|still exists"}
+{"id": "a25", "split": "test", "question": "Which access mode lets many nodes write to the same volume?", "answerable": true, "docs": ["persistent-volumes"], "answer": "ReadWriteMany"}
+{"id": "a26", "split": "dev", "question": "When is an emptyDir volume erased?", "answerable": true, "docs": ["storage/volumes", "storage/ephemeral"], "answer": "removed from that node|deleted permanently"}
+{"id": "a27", "split": "test", "question": "Do Ingress resources work without installing anything else?", "answerable": true, "docs": ["ingress"], "answer": "must have an.{0,20}ingress controller|only creating an Ingress resource has no effect"}
+{"id": "a28", "split": "dev", "question": "If no NetworkPolicy exists, what traffic is allowed to a pod?", "answerable": true, "docs": ["network-policies"], "answer": "all ingress|non-isolated|all inbound"}
+{"id": "a29", "split": "test", "question": "How do I block all incoming traffic to every pod in a namespace?", "answerable": true, "docs": ["network-policies"], "answer": "default-deny-ingress|deny all ingress"}
+{"id": "a30", "split": "dev", "question": "What DNS name does a normal Service get?", "answerable": true, "docs": ["dns-pod-service"], "answer": "svc\\.cluster-domain|my-svc\\.my-namespace"}
+{"id": "a31", "split": "test", "question": "Can two resources in different namespaces share the same name?", "answerable": true, "docs": ["namespaces", "names"], "answer": "not across namespaces|unique within a namespace"}
+{"id": "a32", "split": "dev", "question": "Are nodes and persistent volumes inside a namespace?", "answerable": true, "docs": ["namespaces"], "answer": "not in any namespace|cluster-wide"}
+{"id": "a33", "split": "test", "question": "What is the difference between labels and annotations?", "answerable": true, "docs": ["annotations", "labels"], "answer": "not used to identify|non-identifying"}
+{"id": "a34", "split": "dev", "question": "How do I undo a bad Deployment rollout?", "answerable": true, "docs": ["deployment"], "answer": "rollout undo"}
+{"id": "a35", "split": "test", "question": "How many extra pods may a rolling update create by default?", "answerable": true, "docs": ["deployment"], "answer": "25%"}
+{"id": "a36", "split": "dev", "question": "What component stores all cluster data?", "answerable": true, "docs": ["components", "architecture"], "answer": "etcd"}
+{"id": "a37", "split": "test", "question": "Which component picks a node for a new pod?", "answerable": true, "docs": ["components", "kube-scheduler", "architecture"], "answer": "kube-scheduler"}
+{"id": "a38", "split": "dev", "question": "How often does the node controller check the state of each node?", "answerable": true, "docs": ["architecture/nodes"], "answer": "every 5 seconds"}
+{"id": "a39", "split": "test", "question": "What replaced PodSecurityPolicy?", "answerable": true, "docs": ["pod-security"], "answer": "Pod Security Admission"}
+{"id": "a40", "split": "dev", "question": "Which pod security level is the strictest?", "answerable": true, "docs": ["pod-security"], "answer": "heavily restricted|most restrictive|current Pod hardening"}
+{"id": "a41", "split": "test", "question": "How do init containers behave if one of them fails?", "answerable": true, "docs": ["init-containers"], "answer": "repeatedly restarts|restarts that init container"}
+{"id": "a42", "split": "dev", "question": "What is a sidecar container in Kubernetes terms?", "answerable": true, "docs": ["sidecar"], "answer": "restartPolicy.{0,60}Always|restart policy.{0,80}Always"}
+{"id": "a43", "split": "test", "question": "How do I limit how much CPU a whole namespace can request?", "answerable": true, "docs": ["resource-quotas"], "answer": "requests\\.cpu|ResourceQuota"}
+{"id": "a44", "split": "dev", "question": "What fills in default limits for containers that do not set any?", "answerable": true, "docs": ["limit-range"], "answer": "LimitRange"}
+{"id": "a45", "split": "test", "question": "How do I protect an app from too many pods being drained at once?", "answerable": true, "docs": ["disruptions"], "answer": "PodDisruptionBudget|PDB"}
+{"id": "a46", "split": "dev", "question": "What finds and deletes objects whose owner is gone?", "answerable": true, "docs": ["garbage-collection"], "answer": "garbage collect|dependents"}
+{"id": "a47", "split": "test", "question": "What lets me extend the API with my own object types?", "answerable": true, "docs": ["custom-resources", "operator", "api-extension"], "answer": "CustomResourceDefinition"}
+{"id": "a48", "split": "dev", "question": "How do I run a pod on nodes that have a specific label?", "answerable": true, "docs": ["assign-pod-node"], "answer": "nodeSelector"}
+{"id": "n01", "split": "test", "question": "How much does Amazon EKS charge per cluster per hour?", "answerable": false}
+{"id": "n02", "split": "dev", "question": "What is the monthly price of a GKE Autopilot pod?", "answerable": false}
+{"id": "n03", "split": "test", "question": "How do I install Kubernetes on Windows 11 with Docker Desktop?", "answerable": false}
+{"id": "n04", "split": "dev", "question": "What is the default admin password for Argo CD?", "answerable": false}
+{"id": "n05", "split": "test", "question": "How do I write a Helm chart values file with nested conditionals?", "answerable": false}
+{"id": "n06", "split": "dev", "question": "Who is the current chair of the Cloud Native Computing Foundation?", "answerable": false}
+{"id": "n07", "split": "test", "question": "How do I renew an expired kubeadm certificate for the API server?", "answerable": false}
+{"id": "n08", "split": "dev", "question": "What is the maximum number of partitions in a Kafka topic?", "answerable": false}
+{"id": "n09", "split": "test", "question": "How do I configure Istio mutual TLS between two services?", "answerable": false}
+{"id": "n10", "split": "dev", "question": "Which Terraform provider creates an AKS cluster?", "answerable": false}
+{"id": "n11", "split": "test", "question": "What port does PostgreSQL listen on by default?", "answerable": false}
+{"id": "n12", "split": "dev", "question": "How do I set up a Grafana dashboard for pod memory?", "answerable": false}
+{"id": "n13", "split": "test", "question": "How many questions are on the CKA exam and what is the pass mark?", "answerable": false}
+{"id": "n14", "split": "dev", "question": "How do I migrate from Docker Swarm to Kubernetes?", "answerable": false}
+{"id": "n15", "split": "test", "question": "What is the refund policy for a Kubernetes certification?", "answerable": false}
+{"id": "n16", "split": "dev", "question": "How do I create a cluster with the k3s installer?", "answerable": false}
+{"id": "n17", "split": "test", "question": "What is the salary of a Kubernetes administrator in India?", "answerable": false}
+{"id": "n18", "split": "dev", "question": "How do I fix ImagePullBackOff caused by Docker Hub rate limits?", "answerable": false}
+{"id": "n19", "split": "test", "question": "What is the capital of Australia?", "answerable": false}
+{"id": "n20", "split": "dev", "question": "How do I train a neural network with PyTorch on GPUs?", "answerable": false}
+{"id": "n21", "split": "test", "question": "How do I back up a cluster using Velero?", "answerable": false}
+{"id": "n22", "split": "dev", "question": "What year was the first version of OpenShift released?", "answerable": false}
+{"id": "n23", "split": "test", "question": "How do I configure Cilium cluster mesh?", "answerable": false}
+{"id": "n24", "split": "dev", "question": "What is the SLA uptime percentage for EKS?", "answerable": false}
