@@ -1,91 +1,153 @@
-# DocProof
+# nandsim — NAND Flash & SSD Firmware Simulator
 
-Ask questions about a set of documents. Every sentence in the answer cites its
-source. If the documents don't hold the answer, it says so.
-
-The demo set is 189 pages of the Kubernetes documentation. You can also upload
-your own PDF, Markdown or text files.
-
-## How it works
+A from-scratch C++17 model of the core logic inside an SSD controller, plus a Python validation and
+benchmarking toolkit. No hardware needed. It models raw NAND (with the real physical rules and
+failure modes) and a page-mapped **Flash Translation Layer** with garbage collection, wear
+levelling and **power-loss recovery**, then attacks it with fault injection.
 
 ```
-question
-   |-- BM25 (exact words) ------\
-   |-- vectors (meaning) --------+--> rank fusion --> rerank --> top 5 passages
-                                                                     |
-                 1. Do the passages cover the question's key words? --no--> "not in the documents"
-                                                                     | yes
-                 2. Model writes a short answer with citations, or says NOT_FOUND
-                                                                     |
-                 3. Each sentence is checked against the passages it cites
-                    (source exists, every number matches, most words match)
-                    Sentences that fail are removed. Nothing left --> refuse
+host reads/writes/trims ─► FTL (L2P map · GC · wear levelling · recovery) ─► NAND model
+                                                                  (program-order rules · erase blocks ·
+                                                                   wear-out · bad blocks · torn writes ·
+                                                                   ECC · simulated time)
 ```
 
-Without a model key it still runs, and returns direct quotes instead.
+## Quick start
 
-## Results
+```bash
+cmake -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j
+ctest --test-dir build --output-on-failure           # 60 tests in 7 suites
 
-72 questions: 48 that the documents answer and 24 that they don't. Half were
-used to choose settings (dev). These numbers are from the other half (test),
-with no model involved.
+python3 tools/run_tests.py     --tests build/nandsim_tests            # Markdown/JSON test report
+python3 tools/crash_campaign.py --cli build/nandsim_cli --seeds 200    # power-loss fault injection
+python3 tools/run_bench.py     --cli build/nandsim_cli --out results   # benchmark matrix -> results/bench.csv
+python3 tools/plot.py          --results results                       # PNG plots
 
-| Search | Hit@1 | Hit@3 | Hit@5 | MRR |
-|---|---|---|---|---|
-| BM25 only | 58% | 67% | 75% | 0.64 |
-| Vectors only (LSA) | 46% | 67% | 75% | 0.57 |
-| Both, fused | 46% | 62% | 79% | 0.57 |
-| Fused + rerank (used) | 50% | 62% | **83%** | 0.60 |
+# sanitizers (GCC/Clang):  cmake -B build-san -DCMAKE_BUILD_TYPE=Debug -DNANDSIM_SANITIZE=ON
+# manual run:
+python3 tools/gen_workload.py --pattern hotcold --lpns 7168 --ops 100000 --fill -o /tmp/w.txt
+build/nandsim_cli run --workload /tmp/w.txt --gc cost-benefit --wear static --blocks 128 --page-size 4096
+```
+Needs: a C++17 compiler, CMake ≥ 3.16, Python 3.8+ (matplotlib only for `plot.py`). No third-party C++ deps
+(a tiny built-in test harness is used instead of GoogleTest). Works in VS Code on Windows with the
+CMake Tools extension (MSVC) — the CI includes a Windows job, but I could only verify Linux/GCC locally.
 
-Hit@5 means a passage holding the answer was in the top 5. BM25 alone is better
-at putting it first. The full pipeline finds it more often within the five
-passages the model reads, which matters more here.
+## What is implemented
 
-The first refusal check alone answers 88% of the questions it should and
-refuses 58% of those it should. It misses questions that use Kubernetes words
-about something the docs don't cover, such as "How do I configure Cilium
-cluster mesh?". Steps 2 and 3 are there to catch these. To score the whole
-system, connect a model and run `python -m eval.run --llm`.
+| Area | Details |
+|---|---|
+| **NAND model** (`flash_model`) | pages/blocks; program only erased pages, strictly sequential inside a block; erase per block; P/E-cycle wear-out → bad block; factory bad blocks; injected program/erase failures; raw bit errors with an ECC correction threshold; per-op simulated latency; OOB area per page |
+| **Power loss** | cut power at the Nth program/erase: either *lost* (nothing happened) or *torn* (half-written page / half-erased block that never passes ECC) |
+| **FTL** (`ftl`) | page-level L2P map, reverse map, per-block valid counts, over-provisioning, TRIM, separate host and GC write streams (hot/cold separation), write retry on program failure, bad-block retirement, graceful `ErrNoSpace` when the device wears out |
+| **Garbage collection** (`gc`) | free-block watermarks; **greedy** (fewest valid pages) and **cost-benefit** (`(1-u)/(2u)·age`) victim selection; destination-room check so GC can never wedge |
+| **Wear levelling** (`wear`) | `none` (lowest block index first), `dynamic` (least-worn free block for new writes), `static` (dynamic + migrates *cold* data onto worn blocks, in its own block so it is not dragged around by GC) |
+| **Recovery** | every page's OOB holds `{lpn, sequence number, stream}`. `mount()` rescans flash, newest sequence wins, drops torn pages, re-erases dead blocks, resumes the open host/GC blocks. Works from a fresh device and after a crash — even a crash *during* mount |
+| **Self-check** | `Ftl::check_invariants()` cross-checks L2P ↔ P2L ↔ per-block counts ↔ free list ↔ physical flash state; used by tests and the crash harness |
+| **Validation** | 60 unit/integration tests; randomized differential fuzzing against a reference model; exhaustive crash-point sweep; randomized crash campaign |
+| **Benchmarking** | trace-driven runner (`W/R/T lpn pages`, `RESET`), data verification on every read, throughput, p50/p99/p99.9 latency, write amplification, erase-count distribution |
+
+## Results (measured; `results/bench.csv`, `reports/`)
+
+Device: 128 blocks × 64 pages × 4 KiB, 12.5 % over-provisioning, simulated timing 60 µs read / 600 µs program /
+3.5 ms erase. Each workload: sequential preconditioning fill, then 150 000 measured writes. Numbers are
+properties of this *model*, not of any real drive.
+
+**Garbage-collection policy** — write amplification (WA = flash page programs / host page writes), dynamic wear levelling:
+
+| workload | greedy | cost-benefit |
+|---|---|---|
+| uniform random writes | 4.69 | 4.75 |
+| Zipf (s = 1) | 4.32 | **3.72** |
+| hot/cold 90 % of writes to 10 % of LBAs | 4.39 | **3.07** |
+| sequential overwrite | 1.00 | 1.00 |
+
+Cost-benefit wins when data has temperature skew (−30 % WA on hot/cold) and is a wash on uniform traffic.
+
+**Wear levelling** — erase-count spread on hot/cold, greedy GC (`results/plots/wear_distribution.png`):
+
+| mode | min…max erases | max−min | WA |
+|---|---|---|---|
+| none | 0…269 | 269 | 4.40 |
+| dynamic | 31…194 | 163 | 4.39 |
+| static | 76…124 | 48 | 4.54 |
+
+Static levelling shrinks the spread ~5.6× for ~3 % extra write amplification: cold data parked in a
+never-erased block would otherwise leave that block at 0 cycles while hot blocks wear out. (An early
+version of static levelling cost +144 % WA in a unit-test scenario because migrated cold data shared a block with GC
+remnants of hot data and GC kept moving it; fixed by giving migrations their own block — see `wear.cpp`.)
+
+**Reliability**
+* Exhaustive crash-point sweep: power cut at **every** flash program/erase of a GC-heavy scenario, in
+  both *lost* and *torn* modes, for all 6 GC×wear configurations → **10 236 crash points, 0 failures**.
+* Randomized campaign: 120 seeded runs, **10 761 injected power losses (+38 during recovery itself), 0 failures**.
+  After each crash every acknowledged write must read back exactly; the single in-flight write must be old *or* new
+  data, never garbage.
+* All 60 tests pass under AddressSanitizer + UBSan with `-Werror`.
+
+## Bugs the validation found (and that are fixed)
+
+Worth knowing because they are the interesting interview stories:
+1. **GC deadlock after a crash.** Crash fuzzing hit a state with *zero free blocks and no open GC block*, so GC had nowhere to
+   copy data. Fixes: the host stream may never take the last 2 free blocks; OOB carries the stream id so `mount()` resumes the
+   interrupted GC block instead of mistaking it for a host block; victim selection only considers blocks that fit the
+   available destination space.
+2. **Static wear-levelling write-amplification blow-up** (above).
+3. **Wasted/leaked partial blocks** at mount — closing the two open blocks lost their free tails; now they are resumed.
+
+## Design notes / likely interview questions
+
+* **Why page-level mapping?** Best write amplification and no read-modify-write; cost is DRAM: here 4 B × logical pages
+  (≈ 0.1 % of capacity for 4 KiB pages) — block-level/hybrid mapping trades that for slower random writes.
+* **Why sequence numbers in OOB?** The L2P table lives in volatile DRAM; after power loss the newest copy of every LBA is
+  recovered by scanning, no journal required. Cost: mount time is O(pages) (`RecoveryReport::scan_time_ns`).
+* **Why can't GC just erase?** NAND erases whole blocks but programs single pages, so valid pages must be relocated first
+  — that relocation *is* write amplification.
+* **Over-provisioning vs WA:** `tests/test_gc_wear.cpp` shows WA falling as OP rises (10 % → 30 %).
+* **Hot/cold separation:** host and GC data use separate open blocks; GC survivors are by definition colder.
+
+## Known limitations (deliberate)
+
+* **TRIM is not persistent** across power loss (a trimmed LBA may reappear with old data) — as permitted by many real drives. The
+  crash harness therefore does not trim.
+* One channel/die, no parallelism, **no queue-depth model** (request size is supported through multi-page requests). Latency is
+  simulated flash busy time; GC runs in the foreground, so p99.9 latency shows GC stalls (~370 ms) that a real drive hides with
+  background GC and parallelism.
+* No data-path ECC *content* (an ECC threshold model decides correctable vs. uncorrectable), no read-disturb/retention modelling,
+  no write cache / flush semantics, no multi-plane or SLC-cache modelling.
+* An unreadable (uncorrectable) newest page found during mount silently falls back to an older copy if one still exists.
+* After `ErrPowerLoss` the `Ftl` object must be discarded and a new one `mount()`ed (that is what a reboot is).
+
+## Layout
 
 ```
-python -m eval.run                  # the table above
-python -m eval.run --embedder bge   # the same test with neural vectors
+include/nandsim/   flash_model.hpp ftl.hpp workload.hpp crash_harness.hpp types.hpp util.hpp
+src/               flash_model.cpp ftl.cpp gc.cpp wear.cpp workload.cpp crash_harness.cpp main.cpp (CLI)
+tests/             test_framework.hpp + flash / ftl / gc+wear / recovery / fuzz / workload suites
+tools/             gen_workload.py run_bench.py plot.py run_tests.py crash_campaign.py
+bench/baseline.csv quick-config baseline used by the CI performance-regression gate
+results/           bench.csv, per-run JSON, plots/*.png from a full run
+.github/workflows/ci.yml   Linux release + sanitizer, Windows, campaign, regression gate
 ```
 
-### Limits
-
-- The test set is small (24 answerable questions in the test half, so one question is about 4 points) and I wrote it myself.
-- The proof check catches wrong numbers, missing sources and invented facts. It does not catch a sentence that reuses the right words with the wrong meaning.
-- Tables and scanned pages in PDFs are not handled well. Scanned PDFs are rejected with a message.
-- English only.
-
-## Run it
-
-Python 3.11 or newer.
+## CLI
 
 ```
-pip install -r requirements.txt
-uvicorn docproof.api:app
+nandsim_cli info       [device opts]
+nandsim_cli run        --workload FILE [device opts] [--json out.json] [--no-verify]
+nandsim_cli crashfuzz  --seed N [--ops N] [--crash-interval N] [device opts]
+nandsim_cli crashsweep [--ops N] [--stride N] [device opts]
+device opts: --blocks --pages-per-block --page-size --op --gc greedy|cost-benefit --wear none|dynamic|static
+             --wl-threshold --max-pe --bit-error-prob --ecc-bits --seed
 ```
 
-Open http://localhost:8000. To connect a model, set `LLM_API_KEY`,
-`LLM_BASE_URL` and `LLM_MODEL` (see `.env.example`). Any service with an
-OpenAI-style chat endpoint works.
+## Resume bullets (use only the numbers you reproduce yourself)
 
-Tests: `pip install -r requirements-dev.txt`, then `python -m pytest`.
-
-There is a `Dockerfile` for deployment. The app used about 300 MB of memory
-with the demo set.
-
-## Design choices
-
-- **LSA vectors by default.** They are learned from the documents, need no download and fit a 512 MB server. `EMBEDDER=bge` switches to neural vectors.
-- **Headings are part of what gets searched.** "It is limited to 1 MiB" can't be found without the heading "Secrets > Size limit".
-- **Unknown words count most.** If a question's key word never appears in the documents, that is the strongest sign the answer isn't there.
-- **Documents are treated as untrusted.** The model is told to ignore instructions inside them, and the proof check applies whatever it writes.
-- **Uploads stay in memory** behind a random id and are removed after an hour. If a model is connected, matching passages are sent to it.
-
-## Licence
-
-Code: MIT. Demo documents: The Kubernetes Authors, CC BY 4.0, see
-[data/ATTRIBUTION.md](data/ATTRIBUTION.md). Not affiliated with Kubernetes.
+> **NAND Flash & SSD Firmware Simulator** | C++17, Python, CMake
+> * Built a page-mapped Flash Translation Layer over a NAND model that enforces erase-before-program and sequential-program rules,
+>   with greedy and cost-benefit garbage collection and dynamic/static wear levelling; cost-benefit cut write amplification 30 %
+>   on hot/cold workloads (4.39 → 3.07) and static levelling reduced erase-count spread 5.6× (269 → 48).
+> * Implemented OOB-sequence-number power-loss recovery and validated it with fault injection: 10 000+ exhaustive crash points
+>   (torn programs/erases, crashes during GC and during recovery) and 10 000+ randomized power cuts with zero data-integrity failures.
+> * Wrote 60 C++ tests (differential fuzzing, invariant checker, ASan/UBSan) plus Python workload generators, a benchmark/plotting
+>   pipeline and a CI performance-regression gate; fuzzing uncovered and I fixed a post-crash GC deadlock.
