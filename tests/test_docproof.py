@@ -142,7 +142,7 @@ def test_index_ranks_are_stable():
 
 # --- model client ---------------------------------------------------------
 def model(handler):
-    return llm.ChatModel("https://m.test/v1/", "sk-secret", "m1", httpx.Client(transport=httpx.MockTransport(handler)))
+    return llm.ChatModel("https://m.test/v1/", "sk-secret", "m1", httpx.Client(transport=httpx.MockTransport(handler)), waits=(0, 0))
 
 
 def test_model_request_shape():
@@ -160,6 +160,25 @@ def test_model_errors_never_leak_the_key(resp):
     with pytest.raises(llm.ModelError) as e:
         model(lambda r: resp)("s", "u")
     assert "sk-secret" not in str(e.value)
+
+
+def test_busy_model_is_tried_again_but_a_bad_key_is_not():
+    calls = []
+
+    def busy(req):
+        calls.append(1)
+        if len(calls) < 3:
+            return httpx.Response(503)
+        return httpx.Response(200, json={"choices": [{"message": {"content": "ok"}}]})
+    assert model(busy)("s", "u") == "ok" and len(calls) == 3
+    calls.clear()
+
+    def bad(req):
+        calls.append(1)
+        return httpx.Response(400, json=[{"error": {"message": "API key sk-secret not valid"}}])
+    with pytest.raises(llm.ModelError, match="not valid") as e:
+        model(bad)("s", "u")
+    assert len(calls) == 1 and "sk-secret" not in str(e.value)
 
 
 def test_half_configured_model_is_an_error(monkeypatch):
@@ -228,3 +247,17 @@ def test_end_to_end_scoring_counts_each_outcome():
     n = evaluate_model(handbook(), rows, lambda s, u: "Every employee gets 18 days of annual leave [1]."
                        if "annual leave does" in u else "NOT_FOUND")
     assert (n["right"], n["wrongly_refused"], n["rightly_refused"]) == (1, 1, 1)
+
+
+def test_scoring_survives_failed_calls():
+    from eval.run import evaluate_model
+    q = "How many days of annual leave does an employee get?"
+    replies = iter(["Every employee gets 18 days of annual leave [1].", None])
+
+    def flaky(s, u):
+        r = next(replies)
+        if r is None:
+            raise llm.ModelError("busy")
+        return r
+    n = evaluate_model(handbook(), [{"question": q, "answerable": True, "answer": "18 days"}] * 2, flaky)
+    assert (n["right"], n["not_scored"]) == (1, 1)

@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 
 from docproof import llm
-from docproof.answer import answer, evidence, has_evidence
+from docproof.answer import MIN_EVIDENCE, answer, evidence, has_evidence
 from docproof.ingest import load_folder
 from docproof.search import Index, make_embedder
 
@@ -71,9 +71,18 @@ def evaluate_model(index: Index, rows: list[dict], model, pause: float = 0) -> d
     """End to end. 'right' means the answer, or a source it cites, holds the
     expected text. It is an automatic check, so read the printed failures."""
     n = {"right": 0, "wrong": 0, "wrongly_refused": 0, "rightly_refused": 0, "should_have_refused": 0,
-         "sentences_removed": 0}
-    for r in rows:
-        a = answer(index, r["question"], model)
+         "sentences_removed": 0, "not_scored": 0}
+    for i, r in enumerate(rows, 1):
+        print(f"[{i}/{len(rows)}] {r['question']}", flush=True)
+        try:
+            a = answer(index, r["question"], model)
+        except llm.ModelError as e:
+            n["not_scored"] += 1
+            print(f"      skipped: {e}", flush=True)
+            if n["not_scored"] >= 3 and n["not_scored"] == i:
+                print("Stopping: the first three calls all failed.")
+                break
+            continue
         n["sentences_removed"] += len(a.removed)
         if not r["answerable"]:
             key = "should_have_refused" if a.found else "rightly_refused"
@@ -84,8 +93,9 @@ def evaluate_model(index: Index, rows: list[dict], model, pause: float = 0) -> d
             key = "right" if re.search(r["answer"], proof, re.I | re.S) else "wrong"
         n[key] += 1
         if key in ("wrong", "wrongly_refused", "should_have_refused"):
-            print(f"  {key}: {r['question']}\n      {a.text[:200]}")
-        time.sleep(pause)
+            print(f"      {key}: {a.text[:200]}", flush=True)
+        if a.mode != "refused" or a.evidence >= MIN_EVIDENCE:  # the model was called
+            time.sleep(pause)
     return n
 
 
@@ -105,6 +115,8 @@ def main() -> int:
         model = llm.from_env()
         if not model:
             p.error("--llm needs LLM_API_KEY, LLM_BASE_URL and LLM_MODEL")
+        model.waits = (10, 20, 40, 60)  # a test can afford to wait out a busy service
+        print(f"Model: {model.model}")
         print(json.dumps(evaluate_model(index, load(a.split), model, a.pause), indent=2))
         return 0
     res = evaluate(index, load(a.split), a.verbose)

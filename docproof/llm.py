@@ -1,30 +1,59 @@
 """Optional model. Works with any service that speaks the OpenAI chat format."""
 import os
+import time
 
 import httpx
+
+
+BUSY = {429, 500, 502, 503, 504}  # worth trying again
 
 
 class ModelError(RuntimeError):
     pass
 
 
+def _reason(r: httpx.Response, key: str) -> str:
+    """The provider's own explanation, shortened, with the key removed."""
+    try:
+        body = r.json()
+        body = body[0] if isinstance(body, list) else body
+        text = str(body["error"]["message"])
+    except (ValueError, KeyError, IndexError, TypeError):
+        return ""
+    return " ".join(text.replace(key, "***").split())[:300]
+
+
 class ChatModel:
-    def __init__(self, base_url: str, key: str, model: str, client: httpx.Client | None = None):
+    def __init__(self, base_url: str, key: str, model: str, client: httpx.Client | None = None,
+                 waits: tuple[float, ...] = (1, 3)):
         self.url = base_url.rstrip("/") + "/chat/completions"
-        self.key, self.model = key, model
+        self.key, self.model, self.waits = key, model, waits
         self.http = client or httpx.Client(timeout=45)
 
     def __call__(self, system: str, user: str) -> str:
+        body = {"model": self.model, "messages": [{"role": "system", "content": system},
+                                                  {"role": "user", "content": user}]}
+        for wait in (*self.waits, None):
+            try:
+                r = self.http.post(self.url, headers={"Authorization": f"Bearer {self.key}"}, json=body)
+            except httpx.HTTPError as e:
+                # Never include the request in an error: it carries the key.
+                error, retry = f"model call failed ({type(e).__name__})", True
+            else:
+                if r.is_success:
+                    return self._text(r)
+                error, retry = f"model call failed {r.status_code}: {_reason(r, self.key)}", r.status_code in BUSY
+            if wait is None or not retry:
+                break
+            time.sleep(wait)
+        raise ModelError(error)
+
+    @staticmethod
+    def _text(r: httpx.Response) -> str:
         try:
-            r = self.http.post(self.url, headers={"Authorization": f"Bearer {self.key}"}, json={
-                "model": self.model, "messages": [{"role": "system", "content": system},
-                                                  {"role": "user", "content": user}]})
-            r.raise_for_status()
             text = r.json()["choices"][0]["message"]["content"]
-        except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as e:
-            # Never include the request: it carries the key.
-            code = getattr(getattr(e, "response", None), "status_code", "")
-            raise ModelError(f"model call failed {code} ({type(e).__name__})".replace("  ", " ")) from None
+        except (KeyError, IndexError, TypeError, ValueError):
+            raise ModelError("model reply was not in the expected format") from None
         if not text:
             raise ModelError("model returned no text")
         return text
