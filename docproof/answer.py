@@ -9,6 +9,7 @@ from .text import sentences, tokens
 # answer is checked, so the first check may be loose. Quotes have no second check.
 MIN_EVIDENCE = 0.5
 MIN_EVIDENCE_MODEL = 0.3
+PASSAGES, PASSAGES_MODEL = 5, 8
 NOT_FOUND = "I could not find this in the documents."
 CITE = re.compile(r"\[(\d+)\]")
 
@@ -33,13 +34,13 @@ class Answer:
     evidence: float = 0.0
 
 
-def evidence(hits: list[Hit]) -> float:
+def evidence(hits: list[Hit], model: bool = False) -> float:
     """How much of the question the best chunks actually talk about (0 to 1)."""
-    return max((h.coverage for h in hits[:3]), default=0.0)
+    return max((h.coverage for h in (hits if model else hits[:3])), default=0.0)
 
 
 def has_evidence(hits: list[Hit], model: bool = False) -> bool:
-    return evidence(hits) >= (MIN_EVIDENCE_MODEL if model else MIN_EVIDENCE)
+    return evidence(hits, model) >= (MIN_EVIDENCE_MODEL if model else MIN_EVIDENCE)
 
 
 def split_sentences(text: str) -> list[str]:
@@ -91,9 +92,9 @@ def quote(index: Index, q: str, hits: list[Hit], limit: int = 2) -> list[tuple[s
     return out
 
 
-def answer(index: Index, question: str, llm=None, k: int = 5) -> Answer:
-    hits = index.search(question, k)
-    ev = evidence(hits)
+def answer(index: Index, question: str, llm=None) -> Answer:
+    hits = index.search(question, PASSAGES_MODEL if llm else PASSAGES)
+    ev = evidence(hits, bool(llm))
     if not has_evidence(hits, bool(llm)):
         return Answer(NOT_FOUND, False, "refused", "The documents do not cover the key words in this question.",
                       evidence=ev)

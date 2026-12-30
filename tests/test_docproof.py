@@ -200,6 +200,7 @@ def test_half_configured_model_is_an_error(monkeypatch):
 # --- API --------------------------------------------------------------------
 @pytest.fixture
 def client(tmp_path, monkeypatch):
+    monkeypatch.setenv("EMBEDDER", "lsa")
     monkeypatch.setattr(llm, "ENV_FILE", tmp_path / "none")  # never use a real key in tests
     for k in ("LLM_API_KEY", "LLM_BASE_URL", "LLM_MODEL"):
         monkeypatch.delenv(k, raising=False)
@@ -275,8 +276,58 @@ def test_scoring_survives_failed_calls():
 
 def test_first_check_is_looser_when_a_model_makes_the_final_call(monkeypatch):
     from docproof import answer as mod
-    monkeypatch.setattr(mod, "evidence", lambda hits: 0.4)
+    monkeypatch.setattr(mod, "evidence", lambda hits, model=False: 0.4)
     q = "How many days of annual leave does an employee get?"
     assert not answer(handbook(), q).found
     assert answer(handbook(), q, lambda s, u: "Every employee gets 18 days of annual leave [1].").found
     assert not answer(handbook(), q, lambda s, u: "NOT_FOUND").found
+
+
+@pytest.fixture
+def fake_neural(tmp_path, monkeypatch):
+    """Stands in for fastembed, so tests need no download."""
+    import sys
+    import types
+
+    import numpy as np
+
+    from docproof import search
+    calls = []
+
+    class TextEmbedding:
+        def __init__(self, name): pass
+
+        def embed(self, texts):
+            calls.append(len(texts))
+            return (np.array([len(t), t.count("e") + 1, 1.0]) for t in texts)
+
+        query_embed = lambda self, t: self.embed([t])  # noqa: E731
+    monkeypatch.setitem(sys.modules, "fastembed", types.SimpleNamespace(TextEmbedding=TextEmbedding))
+    monkeypatch.setattr(search, "CACHE", tmp_path / "cache")
+    return calls
+
+
+def test_neural_vectors_are_cached_only_when_asked(fake_neural, tmp_path):
+    from docproof.search import BgeEmbedder
+    chunks, e = handbook().chunks, BgeEmbedder()
+    Index(chunks, e)
+    assert not (tmp_path / "cache").exists()            # uploads leave nothing on disk
+    Index(chunks, e, cache=True)
+    fake_neural.clear()
+    ix = Index(chunks, e, cache=True)
+    assert not fake_neural and ix.search("sick leave note")
+    for f in (tmp_path / "cache").glob("*.npy"):
+        f.write_bytes(b"broken")
+    assert Index(chunks, e, cache=True).search("sick leave note") and fake_neural
+
+
+def test_auto_falls_back_when_the_neural_model_cannot_load(monkeypatch):
+    from docproof import search
+
+    def boom():
+        raise OSError("offline")
+    monkeypatch.setattr(search.importlib.util, "find_spec", lambda n: True)
+    monkeypatch.setattr(search, "BgeEmbedder", boom)
+    assert search.make_embedder("auto").name == "lsa"
+    with pytest.raises(OSError):
+        search.make_embedder("bge")

@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 
 from docproof import llm
-from docproof.answer import MIN_EVIDENCE_MODEL, answer, evidence, has_evidence
+from docproof.answer import MIN_EVIDENCE_MODEL, PASSAGES, PASSAGES_MODEL, answer, evidence, has_evidence
 from docproof.ingest import load_folder
 from docproof.search import Index, make_embedder
 
@@ -25,7 +25,8 @@ MODES = ("bm25", "dense", "hybrid", "rerank")
 
 def load(split: str) -> list[dict]:
     rows = [json.loads(x) for x in (ROOT / "eval/questions.jsonl").read_text(encoding="utf-8").splitlines()]
-    return rows if split == "all" else [r for r in rows if r["split"] == split]
+    wanted = {"hidden": ("test", "test2"), "practice": ("dev", "dev2")}.get(split, (split,))
+    return rows if split == "all" else [r for r in rows if r["split"] in wanted]
 
 
 def rank_of_answer(row: dict, hits) -> int | None:
@@ -41,11 +42,12 @@ def evaluate(index: Index, rows: list[dict], verbose: bool = False) -> dict:
     no = [r for r in rows if not r["answerable"]]
     out = {"answerable": len(yes), "unanswerable": len(no), "embedder": index.embedder.name, "modes": {}}
     for mode in MODES:
-        ranks = [rank_of_answer(r, index.search(r["question"], 5, mode)) for r in yes]
+        ranks = [rank_of_answer(r, index.search(r["question"], 8, mode)) for r in yes]
         out["modes"][mode] = {
             "hit1": sum(x == 1 for x in ranks) / len(yes),
             "hit3": sum(bool(x) and x <= 3 for x in ranks) / len(yes),
-            "hit5": sum(bool(x) for x in ranks) / len(yes),
+            "hit5": sum(bool(x) and x <= 5 for x in ranks) / len(yes),
+            "hit8": sum(bool(x) for x in ranks) / len(yes),
             "mrr": sum(1 / x for x in ranks if x) / len(yes),
         }
         if verbose and mode == "rerank":
@@ -58,7 +60,8 @@ def evaluate(index: Index, rows: list[dict], verbose: bool = False) -> dict:
     out["ms_per_search"] = round(1000 * (time.perf_counter() - t) / len(rows), 1)
     out["first_check"] = {}
     for name, model in (("quotes", False), ("model", True)):
-        passed = {r["id"]: has_evidence(index.search(r["question"]), model) for r in rows}
+        passed = {r["id"]: has_evidence(index.search(r["question"], PASSAGES_MODEL if model else PASSAGES), model)
+                  for r in rows}
         out["first_check"][name] = {"let_through": sum(passed[r["id"]] for r in yes) / len(yes),
                                     "refused": sum(not passed[r["id"]] for r in no) / len(no)}
     if verbose:
@@ -103,7 +106,7 @@ def evaluate_model(index: Index, rows: list[dict], model, pause: float = 0) -> d
 
 def main() -> int:
     p = argparse.ArgumentParser()
-    p.add_argument("--split", choices=("test", "dev", "test2", "dev2", "all"), default="test")
+    p.add_argument("--split", choices=("test", "dev", "test2", "dev2", "hidden", "practice", "all"), default="test")
     p.add_argument("--embedder", choices=("lsa", "bge"))
     p.add_argument("--llm", action="store_true", help="score the whole system with a model")
     p.add_argument("--ids", help="with --llm: comma separated question ids")
@@ -114,7 +117,7 @@ def main() -> int:
     a = p.parse_args()
     llm.load_env_file()
     chunks = load_folder(ROOT / "data/corpus")
-    index = Index(chunks, make_embedder(a.embedder))
+    index = Index(chunks, make_embedder(a.embedder), cache=True)
     if a.llm:
         model = llm.from_env()
         if not model:
@@ -126,16 +129,16 @@ def main() -> int:
             rows = [r for r in rows if r["id"] in wanted]
             if len(rows) != len(wanted):
                 p.error("unknown id: " + ", ".join(sorted(wanted - {r["id"] for r in rows})))
-        print(f"Model: {model.model}")
+        print(f"Model: {model.model}, search: {index.embedder.name}, {len(rows)} questions")
         print(json.dumps(evaluate_model(index, rows, model, a.pause), indent=2))
         return 0
     res = evaluate(index, load(a.split), a.verbose)
     res |= {"split": a.split, "chunks": len(chunks)}
     print(f"{a.split}: {res['answerable']} answerable + {res['unanswerable']} unanswerable, "
           f"{len(chunks)} chunks, embedder {res['embedder']}\n")
-    print("| Search | Hit@1 | Hit@3 | Hit@5 | MRR |\n|---|---|---|---|---|")
+    print("| Search | Hit@1 | Hit@3 | Hit@5 | Hit@8 | MRR |\n|---|---|---|---|---|---|")
     for m, s in res["modes"].items():
-        print(f"| {m} | {s['hit1']:.0%} | {s['hit3']:.0%} | {s['hit5']:.0%} | {s['mrr']:.2f} |")
+        print(f"| {m} | {s['hit1']:.0%} | {s['hit3']:.0%} | {s['hit5']:.0%} | {s['hit8']:.0%} | {s['mrr']:.2f} |")
     print("\nFirst check alone (a model, if connected, makes the final decision)")
     for name, f in res["first_check"].items():
         print(f"  {name}: lets through {f['let_through']:.0%} of answerable, "

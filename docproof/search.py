@@ -1,8 +1,12 @@
 """Hybrid search: BM25 for exact words, vectors for meaning, then a reranker."""
+import hashlib
+import importlib.util
+import logging
 import math
 import os
 from collections import Counter
 from dataclasses import dataclass
+from pathlib import Path
 
 import faiss
 import numpy as np
@@ -14,6 +18,9 @@ from sklearn.preprocessing import normalize
 from .ingest import Chunk
 from .text import tokens
 
+log = logging.getLogger("docproof")
+CACHE = Path(__file__).resolve().parent.parent / ".cache"
+
 
 class LsaEmbedder:
     """Vectors learned from the documents themselves. No download, no GPU."""
@@ -22,7 +29,7 @@ class LsaEmbedder:
     def __init__(self, dims: int = 256):
         self.dims = dims
 
-    def fit(self, texts: list[str]) -> np.ndarray:
+    def fit(self, texts: list[str], cache: bool = False) -> np.ndarray:
         self.tfidf = TfidfVectorizer(analyzer=tokens, sublinear_tf=True)
         m = self.tfidf.fit_transform(texts)
         # With few chunks, squeezing the vectors only loses information.
@@ -44,20 +51,46 @@ class BgeEmbedder:
 
     def __init__(self, model: str = "BAAI/bge-small-en-v1.5"):
         from fastembed import TextEmbedding
-        self.model = TextEmbedding(model)
+        self.model_name, self.model = model, TextEmbedding(model)
 
-    def fit(self, texts: list[str]) -> np.ndarray:
-        return normalize(np.array(list(self.model.embed(texts)))).astype("float32")
+    def fit(self, texts: list[str], cache: bool = False) -> np.ndarray:
+        """With cache, vectors are kept on disk so the next start is quick.
+        Never used for uploads, which must stay in memory only."""
+        key = hashlib.sha256("\0".join([self.model_name, *texts]).encode()).hexdigest()[:24]
+        file = CACHE / f"{key}.npy"
+        if cache and file.is_file():
+            try:
+                vecs = np.load(file)
+                if len(vecs) == len(texts):
+                    return vecs
+            except (OSError, ValueError, EOFError):
+                log.warning("ignoring a damaged cache file: %s", file.name)
+        vecs = normalize(np.array(list(self.model.embed(texts)))).astype("float32")
+        if cache:
+            CACHE.mkdir(exist_ok=True)
+            tmp = file.with_suffix(".tmp.npy")
+            np.save(tmp, vecs)
+            os.replace(tmp, file)
+        return vecs
 
     def query(self, text: str) -> np.ndarray:
         return normalize(np.array(list(self.model.query_embed(text)))).astype("float32")
 
 
 def make_embedder(kind: str | None = None):
-    kind = (kind or os.getenv("EMBEDDER", "lsa")).lower()
-    if kind not in ("lsa", "bge"):
-        raise ValueError(f"EMBEDDER must be 'lsa' or 'bge', not {kind!r}")
-    return BgeEmbedder() if kind == "bge" else LsaEmbedder()
+    """'auto' uses neural vectors when fastembed is installed, else LSA."""
+    kind = (kind or os.getenv("EMBEDDER") or "auto").lower()
+    if kind not in ("auto", "lsa", "bge"):
+        raise ValueError(f"EMBEDDER must be 'auto', 'lsa' or 'bge', not {kind!r}")
+    if kind == "lsa" or (kind == "auto" and not importlib.util.find_spec("fastembed")):
+        return LsaEmbedder()
+    try:
+        return BgeEmbedder()
+    except Exception as e:  # usually no internet for the first download
+        if kind == "bge":
+            raise
+        log.warning("neural model unavailable (%s), using LSA", type(e).__name__)
+        return LsaEmbedder()
 
 
 @dataclass
@@ -71,7 +104,7 @@ class Index:
     K1, B = 1.2, 0.6
     POOL, RRF_K, COVER = 40, 60, 0.4   # chosen on the dev split
 
-    def __init__(self, chunks: list[Chunk], embedder=None):
+    def __init__(self, chunks: list[Chunk], embedder=None, cache: bool = False):
         if not chunks:
             raise ValueError("cannot index zero chunks")
         self.chunks = chunks
@@ -93,7 +126,7 @@ class Index:
         self.idf = {w: math.log(1 + (n - d + .5) / (d + .5)) for w, d in df.items()}
         self.max_idf = math.log(1 + (n + .5) / .5)
         self.bm = csr_matrix((vals, (rows, cols)), shape=(n, len(self.vocab))).tocsc()
-        vecs = self.embedder.fit(texts)
+        vecs = self.embedder.fit(texts, cache)
         self.faiss = faiss.IndexFlatIP(vecs.shape[1])
         self.faiss.add(vecs)
 

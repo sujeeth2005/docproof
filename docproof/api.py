@@ -70,7 +70,7 @@ async def lifespan(app: FastAPI):
     llm.load_env_file()
     s.model = llm.from_env()
     s.embedder = make_embedder()
-    s.demo = Index(load_folder(Path(os.getenv("CORPUS", ROOT / "data/corpus"))), s.embedder)
+    s.demo = Index(load_folder(Path(os.getenv("CORPUS", ROOT / "data/corpus"))), s.embedder, cache=True)
     s.uploads = Collections()
     s.limiter = Limiter(int(os.getenv("MODEL_PER_MINUTE", "10")), int(os.getenv("MODEL_PER_DAY", "200")))
     s.build = threading.Semaphore(1)  # one upload is indexed at a time, to bound memory
