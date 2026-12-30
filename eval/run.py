@@ -4,6 +4,7 @@
     python -m eval.run --split dev        # the 36 used for tuning
     python -m eval.run --embedder bge     # neural vectors (downloads a model)
     python -m eval.run --llm              # whole system, using the model in LLM_*
+    python -m eval.run --llm --ids n03,n13   # only these questions, e.g. ones that were skipped
     python -m eval.run --json eval/results.json --min-hit5 0.8
 """
 import argparse
@@ -73,7 +74,7 @@ def evaluate_model(index: Index, rows: list[dict], model, pause: float = 0) -> d
     n = {"right": 0, "wrong": 0, "wrongly_refused": 0, "rightly_refused": 0, "should_have_refused": 0,
          "sentences_removed": 0, "not_scored": 0}
     for i, r in enumerate(rows, 1):
-        print(f"[{i}/{len(rows)}] {r['question']}", flush=True)
+        print(f"[{i}/{len(rows)}] {r.get('id', '')} {r['question']}", flush=True)
         try:
             a = answer(index, r["question"], model)
         except llm.ModelError as e:
@@ -104,6 +105,7 @@ def main() -> int:
     p.add_argument("--split", choices=("test", "dev", "all"), default="test")
     p.add_argument("--embedder", choices=("lsa", "bge"))
     p.add_argument("--llm", action="store_true", help="score the whole system with a model")
+    p.add_argument("--ids", help="with --llm: comma separated question ids")
     p.add_argument("--pause", type=float, default=6, help="seconds between model calls (free plans limit speed)")
     p.add_argument("--json")
     p.add_argument("--min-hit5", type=float, default=0)
@@ -116,8 +118,14 @@ def main() -> int:
         if not model:
             p.error("--llm needs LLM_API_KEY, LLM_BASE_URL and LLM_MODEL")
         model.waits = (10, 20, 40, 60)  # a test can afford to wait out a busy service
+        rows = load("all" if a.ids else a.split)
+        if a.ids:
+            wanted = set(a.ids.split(","))
+            rows = [r for r in rows if r["id"] in wanted]
+            if len(rows) != len(wanted):
+                p.error("unknown id: " + ", ".join(sorted(wanted - {r["id"] for r in rows})))
         print(f"Model: {model.model}")
-        print(json.dumps(evaluate_model(index, load(a.split), model, a.pause), indent=2))
+        print(json.dumps(evaluate_model(index, rows, model, a.pause), indent=2))
         return 0
     res = evaluate(index, load(a.split), a.verbose)
     res |= {"split": a.split, "chunks": len(chunks)}

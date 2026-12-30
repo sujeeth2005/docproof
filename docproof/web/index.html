@@ -35,6 +35,9 @@ summary span{color:var(--mute)}
 details pre{white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.55 system-ui,sans-serif;margin:10px 0 0;padding-left:14px;border-left:3px solid var(--proof)}
 .note{font-size:14px;color:var(--mute);margin:8px 0}
 .err{color:var(--no)}
+#drop{position:fixed;inset:12px;display:grid;place-items:center;padding:24px;text-align:center;font:600 22px/1.4 Georgia,serif;color:var(--proof);background:var(--proof-bg);border:2px dashed var(--proof);border-radius:12px;opacity:.96;pointer-events:none}
+#drop[hidden]{display:none}
+#drop small{display:block;font:15px system-ui,sans-serif;margin-top:6px}
 footer{font-size:13px;color:var(--mute);margin-top:36px}
 </style>
 </head>
@@ -43,7 +46,7 @@ footer{font-size:13px;color:var(--mute);margin-top:36px}
 <h1>DocProof</h1>
 <p class="sub">Ask a question about the documents. Every sentence comes with its source. If the answer isn't there, it says so.</p>
 <div class="docs"><span>Searching: <b id="set">Kubernetes docs</b></span>
-<button class="link" id="pick" type="button">Use your own PDF or text files</button>
+<button class="link" id="pick" type="button">Use your own files, or drop them here</button>
 <button class="link" id="back" type="button" hidden>Back to Kubernetes docs</button>
 <input id="file" type="file" accept=".pdf,.md,.txt" multiple hidden></div>
 <form id="f"><input id="q" type="text" maxlength="400" aria-label="Your question" placeholder="Ask a question" autocomplete="off"><button id="go">Ask</button></form>
@@ -52,6 +55,7 @@ footer{font-size:13px;color:var(--mute);margin-top:36px}
 <section id="out" aria-live="polite"></section>
 <footer id="foot"></footer>
 </main>
+<div id="drop" hidden><div>Drop your files to ask about them<small>PDF, Markdown or text. Up to 3 files, 10 MB in total.</small></div></div>
 <script>
 const $=id=>document.getElementById(id);let col=null,busy=false;
 const TRY=["How often does the node controller check the state of each node?","How large can a single Secret be?","Which taint effect removes pods already running on the node?","How much does Amazon EKS charge per hour?"];
@@ -80,9 +84,23 @@ TRY.forEach(t=>{const b=el("button",0,t);b.type="button";b.onclick=()=>ask(t);$(
 function use(id,name){col=id;$("set").textContent=name;$("back").hidden=!id;$("try").hidden=!!id;$("try").style.display=id?"none":"";$("out").replaceChildren()}
 $("pick").onclick=()=>$("file").click();
 $("back").onclick=()=>{use(null,"Kubernetes docs");status("")};
-$("file").onchange=async e=>{if(!e.target.files.length)return;const fd=new FormData;[...e.target.files].forEach(f=>fd.append("files",f));status("Reading your files…");$("pick").disabled=true;
- try{const d=await call("/api/upload",{method:"POST",body:fd});use(d.collection,d.files.join(", "));status("Ready. Files are kept in memory for up to an hour, then removed.")}catch(x){status(x.message,true)}
- $("pick").disabled=false;e.target.value=""};
+let loading=false;
+async function send(list){const files=[...list];if(loading||!files.length)return;
+ const bad=files.find(f=>!/\.(pdf|md|txt)$/i.test(f.name));
+ if(bad)return status(`${bad.name} can't be used. Choose PDF, .md or .txt files.`,true);
+ if(files.length>3)return status("Choose up to 3 files at a time.",true);
+ if(files.reduce((n,f)=>n+f.size,0)>10*1024*1024)return status("These files are over the 10 MB limit.",true);
+ const fd=new FormData;files.forEach(f=>fd.append("files",f));loading=true;$("pick").disabled=true;status("Reading your files…");
+ try{const d=await call("/api/upload",{method:"POST",body:fd});use(d.collection,d.files.join(", "));status("Ready. Files are kept in memory for up to an hour, then removed.");$("q").focus()}catch(x){status(x.message,true)}
+ loading=false;$("pick").disabled=false}
+$("file").onchange=async e=>{await send(e.target.files);e.target.value=""};
+// Dragging over child elements fires extra enter/leave pairs, so count them.
+let depth=0;const hasFiles=e=>[...(e.dataTransfer?.types||[])].includes("Files");
+const over=on=>{if(!on)depth=0;$("drop").hidden=!on};
+addEventListener("dragenter",e=>{if(hasFiles(e)){e.preventDefault();depth++;over(true)}});
+addEventListener("dragover",e=>{if(hasFiles(e)){e.preventDefault();e.dataTransfer.dropEffect="copy"}});
+addEventListener("dragleave",e=>{if(hasFiles(e)&&--depth<=0)over(false)});
+addEventListener("drop",e=>{if(hasFiles(e)){e.preventDefault();over(false);send(e.dataTransfer.files)}});
 call("/api/health").then(h=>{$("foot").textContent=`${h.pages} pages from the Kubernetes docs (CC BY 4.0). `+(h.model?`Model: ${h.model}. Your question and the matching passages are sent to it.`:"No AI model connected.")}).catch(()=>{});
 </script>
 </body>
