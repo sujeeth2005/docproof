@@ -42,6 +42,11 @@ Run on 30 December 2026 with neural search and `gemini-3.5-flash-lite`:
 Its failure is refusing too often, not making things up. "Right" is marked
 automatically: the expected text is in the answer or in a passage it cites.
 
+After this run I fixed one bug: true sentences were dropped when the model wrote
+its citation another way, such as `[1, 2]`, or left it out. Such a sentence is
+now kept only if one passage backs it under a stricter rule. The scores above
+do not include this fix.
+
 ### What changed along the way
 
 | Version | Right | Wrong | Wrongly refused | Off-topic refused |

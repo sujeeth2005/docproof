@@ -74,6 +74,7 @@ function show(q,d){
  if(!d.found&&d.reason)a.append(el("p","note",d.reason));
  if(d.found&&d.mode==="quotes")a.append(el("p","note",d.notice||"No AI model is connected, so these are the document's own words. They may be related without fully answering."));
  if(d.removed.length)a.append(el("p","note",d.removed.length+(d.removed.length>1?" sentences were":" sentence was")+" removed because the sources didn't prove "+(d.removed.length>1?"them.":"it.")));
+ if(d.removed.length){const t=el("details");t.append(el("summary",0,"Show what was removed"),el("pre",0,d.removed.join("\n")));a.append(t)}
  d.sources.forEach(s=>{const t=el("details"),h=el("summary",0,s.id+". "+s.title+" ");h.append(el("span",0,s.where));t.append(h,el("pre",0,s.text));src[s.id]=t;a.append(t)});
  $("out").prepend(a)}
 async function ask(q){q=q.trim();if(busy||q.length<3)return;busy=true;$("go").disabled=true;status("Searching the documents…");

@@ -331,3 +331,27 @@ def test_auto_falls_back_when_the_neural_model_cannot_load(monkeypatch):
     assert search.make_embedder("auto").name == "lsa"
     with pytest.raises(OSError):
         search.make_embedder("bge")
+
+
+@pytest.mark.parametrize("reply,expected", [
+    ("Every employee gets 18 days of annual leave [1, 2].", True),
+    ("Every employee gets 18 days of annual leave [source 1].", True),
+    ("Every employee gets 18 days of annual leave.", True),         # citation is added
+    ("Every employee gets 18 days of annual leave [3].", True),     # citation is corrected
+    ("Every employee gets 25 days of annual leave.", False),
+    ("Every employee gets 25 days of annual leave [1, 2].", False),
+    ("Every employee gets 18 days of leave and a free company car.", False),
+    ("The office serves free breakfast on Mondays.", False),
+    ("Yes.", False),
+])
+def test_citation_style_is_forgiven_but_facts_are_not(reply, expected):
+    a = answer(handbook(), "How many days of annual leave does an employee get?", lambda s, u: reply)
+    assert a.found is expected
+    if expected:
+        assert "18 days" in a.sources[0]["text"] and "[" in a.text
+
+
+def test_lists_keep_their_lines():
+    a = answer(handbook(), "How many days of annual leave does an employee get?",
+               lambda s, u: "- Annual leave is 18 days [1]\n- Unused days expire on 31 March [1]")
+    assert a.text.count("\n") == 1

@@ -49,21 +49,44 @@ def split_sentences(text: str) -> list[str]:
     return [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", text) if s.strip()]
 
 
+def tidy_citations(text: str) -> str:
+    """Models also write [1, 2], [source 1] or 【1】. Turn them all into [1][2]."""
+    text = text.replace("【", "[").replace("】", "]")
+    return re.sub(r"\[\s*(?:sources?|ids?)?[\s:=]*(\d+(?:\s*(?:,|;|&|and)\s*(?:source\s*)?\d+)*)\s*\]",
+                  lambda m: "".join(f"[{n}]" for n in re.findall(r"\d+", m.group(1))), text, flags=re.I)
+
+
+def _backed(claim: str, proof: str, share: float) -> bool:
+    """Every number in the claim is in the proof, and so are most of its words."""
+    have = set(re.findall(r"\d+(?:\.\d+)*", proof))
+    if any(n not in have for n in re.findall(r"\d+(?:\.\d+)*", claim)):
+        return False
+    words, there = set(tokens(claim)), set(tokens(proof))
+    return bool(words) and len(words & there) / len(words) >= share
+
+
 def supported(sentence: str, hits: list[Hit]) -> bool:
-    """A sentence passes if it cites real sources, every number in it appears
-    there, and most of its words do too. It catches invented facts and wrong
-    citations, not subtle twists of meaning."""
+    """A sentence passes if it cites real sources that back it. This catches
+    invented facts and wrong citations, not subtle twists of meaning."""
     ids = [int(n) for n in CITE.findall(sentence)]
     if not ids or any(not 1 <= n <= len(hits) for n in ids):
         return False
-    proof = " ".join(hits[n - 1].chunk.searchable for n in set(ids))
-    claim = CITE.sub("", sentence)
-    nums = re.findall(r"\d+(?:\.\d+)*", claim)
-    have = set(re.findall(r"\d+(?:\.\d+)*", proof))
-    if any(n not in have for n in nums):
-        return False
-    words, there = set(tokens(claim)), set(tokens(proof))
-    return bool(words) and len(words & there) / len(words) >= 0.6
+    return _backed(CITE.sub("", sentence), " ".join(hits[n - 1].chunk.searchable for n in set(ids)), 0.6)
+
+
+def prove(sentence: str, hits: list[Hit]) -> str | None:
+    """The sentence if its sources back it. If the citation is missing or wrong,
+    look for one passage that backs it, by a stricter rule, and cite that."""
+    if supported(sentence, hits):
+        return sentence
+    claim = re.sub(r"\s+([.!?])", r"\1", CITE.sub("", sentence)).strip()
+    if len(set(tokens(claim))) < 3:
+        return None
+    for n, h in enumerate(hits, 1):
+        if _backed(claim, h.chunk.searchable, 0.8):
+            end = re.search(r"[.!?:]*$", claim).start()
+            return f"{claim[:end]} [{n}]{claim[end:]}"
+    return None
 
 
 def quote(index: Index, q: str, hits: list[Hit], limit: int = 2) -> list[tuple[str, int]]:
@@ -101,16 +124,17 @@ def answer(index: Index, question: str, llm=None) -> Answer:
     if llm:
         src = "\n\n".join(f"<source id={n}>\n{h.chunk.title} ({h.chunk.where})\n{h.chunk.text}\n</source>"
                           for n, h in enumerate(hits, 1))
-        raw = llm(SYSTEM, f"{src}\n\nQuestion: {question}")
+        raw = tidy_citations(llm(SYSTEM, f"{src}\n\nQuestion: {question}"))
         if "NOT_FOUND" in raw:
             return Answer(NOT_FOUND, False, "refused", "The closest passages do not answer this question.", evidence=ev)
         good, bad = [], []
         for s in split_sentences(raw):
-            (good if supported(s, hits) else bad).append(s)
+            proved = prove(s, hits)
+            good.append(proved) if proved else bad.append(s)
         if not good:
             return Answer(NOT_FOUND, False, "refused", "The drafted answer could not be proved from the documents.",
                           removed=bad, evidence=ev)
-        text, mode = " ".join(good), "model"
+        text, mode = ("\n" if re.search(r"^\s*[-*] ", raw, re.M) else " ").join(good), "model"
     else:
         picked, bad = quote(index, question, hits), []
         if not picked:
