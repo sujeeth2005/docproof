@@ -3,8 +3,8 @@
 Ask questions about a set of documents. Every sentence in the answer cites its
 source. If the documents don't hold the answer, it says so.
 
-The demo set is 189 pages of the Kubernetes documentation. You can also upload
-your own PDF, Markdown or text files.
+The demo set is 189 pages of the Kubernetes documentation. You can also drop
+in your own PDF, Markdown or text files.
 
 ## How it works
 
@@ -28,7 +28,27 @@ Without a model key it still runs, and returns direct quotes instead.
 
 72 questions: 48 that the documents answer and 24 that they don't. Half were
 used to choose settings (dev). These numbers are from the other half (test),
-with no model involved.
+with settings frozen before the test was run.
+
+### Whole system
+
+Run on 30 December 2026 with `gemini-3.5-flash-lite`, all 36 questions, scored
+automatically:
+
+| | Result |
+|---|---|
+| Questions the documents don't answer: refused | **12 of 12** |
+| Questions the documents answer: right | 17 of 24 (71%) |
+| ... wrongly refused | 6 of 24 |
+| ... marked wrong | 1 of 24 |
+
+When it gave an answer, 17 of 18 were right. Its usual failure is refusing too
+often, not making things up. "Right" means the expected text is in the answer
+or in a passage it cites.
+
+### Search only
+
+No model involved.
 
 | Search | Hit@1 | Hit@3 | Hit@5 | MRR |
 |---|---|---|---|---|
@@ -44,8 +64,8 @@ passages the model reads, which matters more here.
 The first refusal check alone answers 88% of the questions it should and
 refuses 58% of those it should. It misses questions that use Kubernetes words
 about something the docs don't cover, such as "How do I configure Cilium
-cluster mesh?". Steps 2 and 3 are there to catch these. To score the whole
-system, connect a model and run `python -m eval.run --llm`.
+cluster mesh?". Steps 2 and 3 are there to catch these, and in the run above
+they caught all five that got through.
 
 The same test with neural vectors (`EMBEDDER=bge`, bge-small-en-v1.5), run by
 GitHub Actions:
@@ -61,13 +81,14 @@ reranker was tuned with LSA vectors and makes these results worse, so it needs
 tuning again, on the dev half, before neural vectors become the default.
 
 ```
-python -m eval.run                  # the first table
+python -m eval.run                  # search only
+python -m eval.run --llm            # whole system, needs a model key
 python -m eval.run --embedder bge   # the same test with neural vectors
 ```
 
 ### Limits
 
-- The test set is small (24 answerable questions in the test half, so one question is about 4 points) and I wrote it myself.
+- The test set is small (36 questions in the test half, so one answerable question is about 4 points) and I wrote it myself.
 - The proof check catches wrong numbers, missing sources and invented facts. It does not catch a sentence that reuses the right words with the wrong meaning.
 - Tables and scanned pages in PDFs are not handled well. Scanned PDFs are rejected with a message.
 - English only.
@@ -83,7 +104,8 @@ uvicorn docproof.api:app
 
 Open http://localhost:8000. To connect a model, set `LLM_API_KEY`,
 `LLM_BASE_URL` and `LLM_MODEL` (see `.env.example`). Any service with an
-OpenAI-style chat endpoint works.
+OpenAI-style chat endpoint works. `python scripts/check_models.py` shows which
+models your key can use right now.
 
 Tests: `pip install -r requirements-dev.txt`, then `python -m pytest`.
 
