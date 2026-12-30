@@ -46,6 +46,12 @@ When it gave an answer, 17 of 18 were right. Its usual failure is refusing too
 often, not making things up. "Right" means the expected text is in the answer
 or in a passage it cites.
 
+**Changed since that run.** Three of the six wrong refusals came from the first
+check being too strict. With a model connected it is now looser (0.3 instead of
+0.5), chosen on practice questions. It no longer blocks any answerable question
+in either test half, and more off-topic questions reach the model, which has to
+refuse them itself. The scores above are from before this change.
+
 ### Search only
 
 No model involved.
@@ -85,6 +91,14 @@ python -m eval.run                  # search only
 python -m eval.run --llm            # whole system, needs a model key
 python -m eval.run --embedder bge   # the same test with neural vectors
 ```
+
+### A second, harder set
+
+I later added 36 questions in everyday wording ("Is there a way to run
+something once a day at midnight?"), split the same way. On the 12 answerable
+ones in its hidden half (`--split test2`), search found the passage in the top
+5 only 58% of the time. Search is weaker when the question shares few words
+with the documents, and that is the next thing to improve.
 
 ### Limits
 

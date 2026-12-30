@@ -271,3 +271,12 @@ def test_scoring_survives_failed_calls():
         return r
     n = evaluate_model(handbook(), [{"question": q, "answerable": True, "answer": "18 days"}] * 2, flaky)
     assert (n["right"], n["not_scored"]) == (1, 1)
+
+
+def test_first_check_is_looser_when_a_model_makes_the_final_call(monkeypatch):
+    from docproof import answer as mod
+    monkeypatch.setattr(mod, "evidence", lambda hits: 0.4)
+    q = "How many days of annual leave does an employee get?"
+    assert not answer(handbook(), q).found
+    assert answer(handbook(), q, lambda s, u: "Every employee gets 18 days of annual leave [1].").found
+    assert not answer(handbook(), q, lambda s, u: "NOT_FOUND").found

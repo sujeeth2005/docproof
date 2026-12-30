@@ -70,3 +70,39 @@
 {"id": "n22", "split": "dev", "question": "What year was the first version of OpenShift released?", "answerable": false}
 {"id": "n23", "split": "test", "question": "How do I configure Cilium cluster mesh?", "answerable": false}
 {"id": "n24", "split": "dev", "question": "What is the SLA uptime percentage for EKS?", "answerable": false}
+{"id": "b01", "split": "test2", "question": "My app needs a database password, what is the safest object to keep it in?", "answerable": true, "docs": ["configuration/secret"], "answer": "confidential|sensitive"}
+{"id": "b02", "split": "dev2", "question": "Do I have to add anything to my cluster before Ingress rules do something?", "answerable": true, "docs": ["services-networking/ingress"], "answer": "ingress controller"}
+{"id": "b03", "split": "test2", "question": "Can I stop people from evicting too many replicas during maintenance?", "answerable": true, "docs": ["disruptions", "node-shutdown"], "answer": "PodDisruptionBudget|PDB"}
+{"id": "b04", "split": "dev2", "question": "What is the smallest thing you can deploy in Kubernetes?", "answerable": true, "docs": ["workloads/pods"], "answer": "smallest deployable"}
+{"id": "b05", "split": "test2", "question": "Do containers inside the same pod share an IP address?", "answerable": true, "docs": ["workloads/pods", "networking"], "answer": "share.{0,80}(IP|network)|(IP|network).{0,80}share"}
+{"id": "b06", "split": "dev2", "question": "What happens to pods when the node they are on dies?", "answerable": true, "docs": ["pod-lifecycle", "nodes", "workloads"], "answer": "scheduled for deletion|evict|deleted"}
+{"id": "b07", "split": "test2", "question": "How do I give every pod in my database its own permanent name?", "answerable": true, "docs": ["statefulset"], "answer": "sticky|stable.{0,30}(network )?ident|ordinal"}
+{"id": "b08", "split": "dev2", "question": "Is there a way to run something once a day at midnight?", "answerable": true, "docs": ["cron-jobs"], "answer": "schedule"}
+{"id": "b09", "split": "test2", "question": "Will my deployment keep old versions so I can go back?", "answerable": true, "docs": ["deployment"], "answer": "revisionHistoryLimit|revision"}
+{"id": "b10", "split": "dev2", "question": "How can I pause a rollout halfway through?", "answerable": true, "docs": ["deployment"], "answer": "rollout pause"}
+{"id": "b11", "split": "test2", "question": "What is the difference between requests and limits?", "answerable": true, "docs": ["manage-resources"], "answer": "request"}
+{"id": "b12", "split": "dev2", "question": "Can a pod use more memory than it asked for?", "answerable": true, "docs": ["manage-resources"], "answer": "more.{0,40}than its request|allowed to use more"}
+{"id": "b13", "split": "test2", "question": "What do I use to keep logs from every node?", "answerable": true, "docs": ["daemonset", "logging"], "answer": "logs collection|node-level logging|logging agent"}
+{"id": "b14", "split": "dev2", "question": "How do pods find a service by name?", "answerable": true, "docs": ["service", "dns-pod-service"], "answer": "DNS"}
+{"id": "b15", "split": "test2", "question": "Which kind of service gives me a cloud load balancer?", "answerable": true, "docs": ["services-networking/service"], "answer": "LoadBalancer"}
+{"id": "b16", "split": "dev2", "question": "What tells Kubernetes that my container is stuck and needs a restart?", "answerable": true, "docs": ["probes", "pod-lifecycle"], "answer": "liveness"}
+{"id": "b17", "split": "test2", "question": "How do I mount config as files in a container?", "answerable": true, "docs": ["configmap", "volumes"], "answer": "volume"}
+{"id": "b18", "split": "dev2", "question": "What are finalizers for?", "answerable": true, "docs": ["finalizers"], "answer": "finalizer"}
+{"id": "b19", "split": "test2", "question": "How do owner references help with cleaning up?", "answerable": true, "docs": ["owners-dependents", "garbage-collection"], "answer": "owner"}
+{"id": "b20", "split": "dev2", "question": "Can I set a default storage type for new volume claims?", "answerable": true, "docs": ["storage-classes", "persistent-volumes"], "answer": "default.{0,40}StorageClass|StorageClass.{0,60}default"}
+{"id": "b21", "split": "test2", "question": "How do I make a volume bigger later?", "answerable": true, "docs": ["persistent-volumes", "storage-classes"], "answer": "allowVolumeExpansion|expan"}
+{"id": "b22", "split": "dev2", "question": "What does the control plane do?", "answerable": true, "docs": ["architecture", "components"], "answer": "control plane"}
+{"id": "b23", "split": "test2", "question": "How do I let only the frontend talk to the backend pods?", "answerable": true, "docs": ["network-policies"], "answer": "podSelector|NetworkPolicy"}
+{"id": "b24", "split": "dev2", "question": "What is the kubelet responsible for?", "answerable": true, "docs": ["architecture", "components", "nodes"], "answer": "kubelet"}
+{"id": "m01", "split": "test2", "question": "How do I install the Argo Rollouts plugin?", "answerable": false}
+{"id": "m02", "split": "dev2", "question": "What does a DigitalOcean Kubernetes cluster cost per month?", "answerable": false}
+{"id": "m03", "split": "test2", "question": "Which company employs the most Kubernetes contributors?", "answerable": false}
+{"id": "m04", "split": "dev2", "question": "How do I write a Jenkins pipeline that builds a Docker image?", "answerable": false}
+{"id": "m05", "split": "test2", "question": "What is the default replication factor in Cassandra?", "answerable": false}
+{"id": "m06", "split": "dev2", "question": "How do I reset my forgotten Rancher admin password?", "answerable": false}
+{"id": "m07", "split": "test2", "question": "Is Nomad faster than Kubernetes?", "answerable": false}
+{"id": "m08", "split": "dev2", "question": "What time does KubeCon Europe start?", "answerable": false}
+{"id": "m09", "split": "test2", "question": "How do I connect Datadog to my cluster?", "answerable": false}
+{"id": "m10", "split": "dev2", "question": "Which laptop should I buy to learn Kubernetes?", "answerable": false}
+{"id": "m11", "split": "test2", "question": "How do I set up OpenTelemetry tracing in a Go service?", "answerable": false}
+{"id": "m12", "split": "dev2", "question": "What is the maximum number of Lambda functions per AWS account?", "answerable": false}

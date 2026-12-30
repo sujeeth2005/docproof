@@ -1,12 +1,14 @@
 """Decide whether to answer, write the answer, then check every sentence."""
-import os
 import re
 from dataclasses import dataclass, field
 
 from .search import Hit, Index
 from .text import sentences, tokens
 
-MIN_EVIDENCE = float(os.getenv("MIN_EVIDENCE", "0.5"))  # tuned on the dev split only
+# Both chosen on practice questions only. A model can still say NOT_FOUND and its
+# answer is checked, so the first check may be loose. Quotes have no second check.
+MIN_EVIDENCE = 0.5
+MIN_EVIDENCE_MODEL = 0.3
 NOT_FOUND = "I could not find this in the documents."
 CITE = re.compile(r"\[(\d+)\]")
 
@@ -36,8 +38,8 @@ def evidence(hits: list[Hit]) -> float:
     return max((h.coverage for h in hits[:3]), default=0.0)
 
 
-def has_evidence(hits: list[Hit]) -> bool:
-    return evidence(hits) >= MIN_EVIDENCE
+def has_evidence(hits: list[Hit], model: bool = False) -> bool:
+    return evidence(hits) >= (MIN_EVIDENCE_MODEL if model else MIN_EVIDENCE)
 
 
 def split_sentences(text: str) -> list[str]:
@@ -92,7 +94,7 @@ def quote(index: Index, q: str, hits: list[Hit], limit: int = 2) -> list[tuple[s
 def answer(index: Index, question: str, llm=None, k: int = 5) -> Answer:
     hits = index.search(question, k)
     ev = evidence(hits)
-    if not has_evidence(hits):
+    if not has_evidence(hits, bool(llm)):
         return Answer(NOT_FOUND, False, "refused", "The documents do not cover the key words in this question.",
                       evidence=ev)
     if llm:

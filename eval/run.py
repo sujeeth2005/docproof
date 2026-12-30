@@ -1,7 +1,7 @@
 """Measure retrieval and refusal. No API key needed.
 
     python -m eval.run                    # the 36 held-out test questions
-    python -m eval.run --split dev        # the 36 used for tuning
+    python -m eval.run --split dev        # the 36 used for tuning (dev2/test2: a second set)
     python -m eval.run --embedder bge     # neural vectors (downloads a model)
     python -m eval.run --llm              # whole system, using the model in LLM_*
     python -m eval.run --llm --ids n03,n13   # only these questions, e.g. ones that were skipped
@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 
 from docproof import llm
-from docproof.answer import MIN_EVIDENCE, answer, evidence, has_evidence
+from docproof.answer import MIN_EVIDENCE_MODEL, answer, evidence, has_evidence
 from docproof.ingest import load_folder
 from docproof.search import Index, make_embedder
 
@@ -56,10 +56,11 @@ def evaluate(index: Index, rows: list[dict], verbose: bool = False) -> dict:
     for r in rows:
         index.search(r["question"])
     out["ms_per_search"] = round(1000 * (time.perf_counter() - t) / len(rows), 1)
-    kept = [has_evidence(index.search(r["question"])) for r in yes]
-    refused = [not has_evidence(index.search(r["question"])) for r in no]
-    out["answered_when_it_should"] = sum(kept) / len(yes)
-    out["refused_when_it_should"] = sum(refused) / len(no)
+    out["first_check"] = {}
+    for name, model in (("quotes", False), ("model", True)):
+        passed = {r["id"]: has_evidence(index.search(r["question"]), model) for r in rows}
+        out["first_check"][name] = {"let_through": sum(passed[r["id"]] for r in yes) / len(yes),
+                                    "refused": sum(not passed[r["id"]] for r in no) / len(no)}
     if verbose:
         for r in rows:
             ev, ok = evidence(index.search(r["question"])), has_evidence(index.search(r["question"]))
@@ -95,14 +96,14 @@ def evaluate_model(index: Index, rows: list[dict], model, pause: float = 0) -> d
         n[key] += 1
         if key in ("wrong", "wrongly_refused", "should_have_refused"):
             print(f"      {key}: {a.text[:200]}", flush=True)
-        if a.mode != "refused" or a.evidence >= MIN_EVIDENCE:  # the model was called
+        if a.mode != "refused" or a.evidence >= MIN_EVIDENCE_MODEL:  # the model was called
             time.sleep(pause)
     return n
 
 
 def main() -> int:
     p = argparse.ArgumentParser()
-    p.add_argument("--split", choices=("test", "dev", "all"), default="test")
+    p.add_argument("--split", choices=("test", "dev", "test2", "dev2", "all"), default="test")
     p.add_argument("--embedder", choices=("lsa", "bge"))
     p.add_argument("--llm", action="store_true", help="score the whole system with a model")
     p.add_argument("--ids", help="with --llm: comma separated question ids")
@@ -135,8 +136,10 @@ def main() -> int:
     print("| Search | Hit@1 | Hit@3 | Hit@5 | MRR |\n|---|---|---|---|---|")
     for m, s in res["modes"].items():
         print(f"| {m} | {s['hit1']:.0%} | {s['hit3']:.0%} | {s['hit5']:.0%} | {s['mrr']:.2f} |")
-    print(f"\nAnswered when it should: {res['answered_when_it_should']:.0%}")
-    print(f"Refused when it should:  {res['refused_when_it_should']:.0%}")
+    print("\nFirst check alone (a model, if connected, makes the final decision)")
+    for name, f in res["first_check"].items():
+        print(f"  {name}: lets through {f['let_through']:.0%} of answerable, "
+              f"refuses {f['refused']:.0%} of unanswerable")
     print(f"Search time: {res['ms_per_search']} ms per question")
     if a.json:
         Path(a.json).write_text(json.dumps(res, indent=2) + "\n", encoding="utf-8")
