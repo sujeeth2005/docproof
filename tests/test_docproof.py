@@ -362,3 +362,12 @@ def test_a_saved_index_answers_the_same(tmp_path):
     ix.save(tmp_path / "i.pkl")
     again, q = Index.load(tmp_path / "i.pkl"), "When is a doctor's note needed?"
     assert [(h.chunk.where, round(h.score, 6)) for h in again.search(q)] == [(h.chunk.where, round(h.score, 6)) for h in ix.search(q)]
+
+
+def test_vercel_entry_point_needs_only_the_key():
+    import subprocess
+    import sys
+    code = ("import os; os.environ.pop('LLM_BASE_URL', 0); os.environ.pop('LLM_MODEL', 0); os.environ['LLM_API_KEY'] = 'k';"
+            "import app; from docproof import llm, api; print(llm.from_env().model, api.MAX_MB, app.app.title)")
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=api.ROOT)
+    assert out.stdout.split() == ["gemini-3.5-flash-lite", "4", "DocProof"], out.stderr

@@ -102,11 +102,11 @@ Tests: `pip install -r requirements-dev.txt`, then `python -m pytest`.
 
 ### Put it online
 
-`render.yaml` and the `Dockerfile` run a free public copy on Render:
-https://render.com/deploy?repo=https://github.com/sujeeth2005/docproof
+- **Vercel:** import this repository and add one setting, `LLM_API_KEY`. It starts from `app.py`.
+- **Any Docker host:** use the `Dockerfile`. `render.yaml` sets it up on Render's free plan.
 
-The public copy uses LSA search, so it finds fewer answers than the scores
-above. It also takes shorter files, so that it fits in 512 MB of memory.
+A public copy uses LSA search, so it finds fewer answers than the scores above,
+and it takes smaller files.
 
 ## Design choices
 

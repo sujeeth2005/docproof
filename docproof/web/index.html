@@ -55,14 +55,14 @@ footer{font-size:13px;color:var(--mute);margin-top:36px}
 <section id="out" aria-live="polite"></section>
 <footer id="foot"></footer>
 </main>
-<div id="drop" hidden><div>Drop your files to ask about them<small>PDF, Markdown or text. Up to 3 files, 10 MB in total.</small></div></div>
+<div id="drop" hidden><div>Drop your files to ask about them<small>PDF, Markdown or text. Up to 3 files, <span id="mb">10</span> MB in total.</small></div></div>
 <script>
 const $=id=>document.getElementById(id);let col=null,busy=false;
 const TRY=["How often does the node controller check the state of each node?","How large can a single Secret be?","Which taint effect removes pods already running on the node?","How much does Amazon EKS charge per hour?"];
 const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
 function status(t,bad){$("status").textContent=t||"";$("status").classList.toggle("err",!!bad)}
 async function call(url,opt){let r;try{r=await fetch(url,opt)}catch{throw Error("Can't reach the server. Check your connection and try again.")}
- const d=await r.json().catch(()=>null);if(!r.ok)throw Error(typeof d?.detail==="string"?d.detail:"That didn't work. Check your question and try again.");return d}
+ const d=await r.json().catch(()=>null);if(!r.ok)throw Object.assign(Error(typeof d?.detail==="string"?d.detail:"That didn't work. Check your question and try again."),{code:r.status});return d}
 function show(q,d){
  const a=el("article");a.append(el("h2",0,q));
  const label={model:"Answered, every sentence checked",quotes:"Closest passages, quoted",refused:"Not in the documents"}[d.mode];
@@ -77,8 +77,13 @@ function show(q,d){
  if(d.removed.length){const t=el("details");t.append(el("summary",0,"Show what was removed"),el("pre",0,d.removed.join("\n")));a.append(t)}
  d.sources.forEach(s=>{const t=el("details"),h=el("summary",0,s.id+". "+s.title+" ");h.append(el("span",0,s.where));t.append(h,el("pre",0,s.text));src[s.id]=t;a.append(t)});
  $("out").prepend(a)}
+// The server keeps uploads in memory, so it can lose them (a restart, or a switch
+// to another machine). The page still has the files: send them again and retry.
+async function put(q,tries=2){
+ try{return await call("/api/ask",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({question:q,collection:col})})}
+ catch(e){if(e.code!==404||!col||!mine||!tries)throw e;status("Reading your files again…");col=(await upload(mine)).collection;return put(q,tries-1)}}
 async function ask(q){q=q.trim();if(busy||q.length<3)return;busy=true;$("go").disabled=true;status("Searching the documents…");
- try{show(q,await call("/api/ask",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({question:q,collection:col})}));status("");$("q").value=""}
+ try{show(q,await put(q));status("");$("q").value=""}
  catch(e){status(e.message,true)}busy=false;$("go").disabled=false}
 $("f").onsubmit=e=>{e.preventDefault();ask($("q").value)};
 TRY.forEach(t=>{const b=el("button",0,t);b.type="button";b.onclick=()=>ask(t);$("try").append(b)});
@@ -86,14 +91,16 @@ let info=null;function foot(){if(!info)return;$("foot").textContent=(col?"Search
 function use(id,name){col=id;$("set").textContent=name;$("back").hidden=!id;$("try").hidden=!!id;$("try").style.display=id?"none":"";$("out").replaceChildren();foot()}
 $("pick").onclick=()=>$("file").click();
 $("back").onclick=()=>{use(null,"Kubernetes docs");status("")};
-let loading=false;
+let loading=false,maxMb=10,mine=null;
+const form=files=>{const fd=new FormData;files.forEach(f=>fd.append("files",f));return fd};
+const upload=files=>call("/api/upload",{method:"POST",body:form(files)});
 async function send(list){const files=[...list];if(loading||!files.length)return;
  const bad=files.find(f=>!/\.(pdf|md|txt)$/i.test(f.name));
  if(bad)return status(`${bad.name} can't be used. Choose PDF, .md or .txt files.`,true);
  if(files.length>3)return status("Choose up to 3 files at a time.",true);
- if(files.reduce((n,f)=>n+f.size,0)>10*1024*1024)return status("These files are over the 10 MB limit.",true);
- const fd=new FormData;files.forEach(f=>fd.append("files",f));loading=true;$("pick").disabled=true;status("Reading your files…");
- try{const d=await call("/api/upload",{method:"POST",body:fd});use(d.collection,d.files.join(", "));status("Ready. Files are kept in memory for up to an hour, then removed.");$("q").focus()}catch(x){status(x.message,true)}
+ if(files.reduce((n,f)=>n+f.size,0)>maxMb*1048576)return status(`These files are over the ${maxMb} MB limit.`,true);
+ loading=true;$("pick").disabled=true;status("Reading your files…");
+ try{const d=await upload(files);mine=files;use(d.collection,d.files.join(", "));status("Ready. Files are kept in memory for up to an hour, then removed.");$("q").focus()}catch(x){status(x.message,true)}
  loading=false;$("pick").disabled=false}
 $("file").onchange=async e=>{await send(e.target.files);e.target.value=""};
 // Dragging over child elements fires extra enter/leave pairs, so count them.
@@ -103,7 +110,7 @@ addEventListener("dragenter",e=>{if(hasFiles(e)){e.preventDefault();depth++;over
 addEventListener("dragover",e=>{if(hasFiles(e)){e.preventDefault();e.dataTransfer.dropEffect="copy"}});
 addEventListener("dragleave",e=>{if(hasFiles(e)&&--depth<=0)over(false)});
 addEventListener("drop",e=>{if(hasFiles(e)){e.preventDefault();over(false);send(e.dataTransfer.files)}});
-call("/api/health").then(h=>{info=h;foot()}).catch(()=>{});
+call("/api/health").then(h=>{info=h;maxMb=h.max_mb;$("mb").textContent=maxMb;foot()}).catch(()=>{});
 </script>
 </body>
 </html>

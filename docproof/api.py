@@ -19,7 +19,8 @@ from .search import BgeEmbedder, Index, make_embedder
 
 log = logging.getLogger("docproof")
 ROOT = Path(__file__).resolve().parent.parent
-MAX_FILES, MAX_BYTES = 3, 10 * 1024 * 1024
+MAX_MB = int(os.getenv("MAX_MB", "10"))
+MAX_FILES, MAX_BYTES = 3, MAX_MB * 1024 * 1024
 # Lower these on a small server: every upload is held in memory.
 MAX_CHUNKS = int(os.getenv("MAX_CHUNKS", "4000"))
 MAX_COLLECTIONS, TTL = int(os.getenv("MAX_COLLECTIONS", "10")), 3600
@@ -98,7 +99,7 @@ class Ask(BaseModel):
 def health(request: Request):
     s = request.app.state
     return {"ok": True, "chunks": len(s.demo.chunks), "pages": len({c.doc for c in s.demo.chunks}),
-            "embedder": s.embedder.name, "model": s.model.model if s.model else None}
+            "embedder": s.embedder.name, "max_mb": MAX_MB, "model": s.model.model if s.model else None}
 
 
 @app.post("/api/ask")
@@ -131,7 +132,7 @@ def upload(request: Request, files: list[UploadFile] = File(...)):
             data = f.file.read(MAX_BYTES + 1 - total)
             total += len(data)
             if total > MAX_BYTES:
-                raise HTTPException(413, "The upload limit is 10 MB in total.")
+                raise HTTPException(413, f"The upload limit is {MAX_MB} MB in total.")
             name = Path((f.filename or "document").replace("\\", "/")).name[:120]
             try:
                 chunks += from_bytes(name, data)
