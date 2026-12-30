@@ -100,8 +100,13 @@ models your key can use right now.
 
 Tests: `pip install -r requirements-dev.txt`, then `python -m pytest`.
 
-There is a `Dockerfile` for deployment. It installs LSA search only, which used about 300 MB
-of memory with the demo set.
+### Put it online
+
+`render.yaml` and the `Dockerfile` run a free public copy on Render:
+https://render.com/deploy?repo=https://github.com/sujeeth2005/docproof
+
+The public copy uses LSA search, so it finds fewer answers than the scores
+above. It also takes shorter files, so that it fits in 512 MB of memory.
 
 ## Design choices
 

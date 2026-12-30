@@ -355,3 +355,10 @@ def test_lists_keep_their_lines():
     a = answer(handbook(), "How many days of annual leave does an employee get?",
                lambda s, u: "- Annual leave is 18 days [1]\n- Unused days expire on 31 March [1]")
     assert a.text.count("\n") == 1
+
+
+def test_a_saved_index_answers_the_same(tmp_path):
+    ix = handbook()
+    ix.save(tmp_path / "i.pkl")
+    again, q = Index.load(tmp_path / "i.pkl"), "When is a doctor's note needed?"
+    assert [(h.chunk.where, round(h.score, 6)) for h in again.search(q)] == [(h.chunk.where, round(h.score, 6)) for h in ix.search(q)]

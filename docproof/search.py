@@ -4,6 +4,7 @@ import importlib.util
 import logging
 import math
 import os
+import pickle
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
@@ -129,6 +130,22 @@ class Index:
         vecs = self.embedder.fit(texts, cache)
         self.faiss = faiss.IndexFlatIP(vecs.shape[1])
         self.faiss.add(vecs)
+
+    # --- saving a ready-made index, used by the Docker image ----------------
+    def __getstate__(self):
+        return {**self.__dict__, "faiss": faiss.serialize_index(self.faiss)}
+
+    def __setstate__(self, state):
+        self.__dict__.update(state)
+        self.faiss = faiss.deserialize_index(state["faiss"])
+
+    def save(self, path: Path) -> None:
+        path.write_bytes(pickle.dumps(self))
+
+    @staticmethod
+    def load(path: Path) -> "Index":
+        """Only for a file this project built itself: pickle can run code."""
+        return pickle.loads(path.read_bytes())
 
     # --- the two retrievers -------------------------------------------------
     def bm25(self, q: str, k: int) -> list[int]:

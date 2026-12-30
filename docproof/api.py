@@ -19,8 +19,17 @@ from .search import BgeEmbedder, Index, make_embedder
 
 log = logging.getLogger("docproof")
 ROOT = Path(__file__).resolve().parent.parent
-MAX_FILES, MAX_BYTES, MAX_CHUNKS = 3, 10 * 1024 * 1024, 4000
-MAX_COLLECTIONS, TTL = 10, 3600
+MAX_FILES, MAX_BYTES = 3, 10 * 1024 * 1024
+# Lower these on a small server: every upload is held in memory.
+MAX_CHUNKS = int(os.getenv("MAX_CHUNKS", "4000"))
+MAX_COLLECTIONS, TTL = int(os.getenv("MAX_COLLECTIONS", "10")), 3600
+
+
+def demo_index(embedder) -> Index:
+    ready = os.getenv("PREBUILT_INDEX")
+    if ready and embedder.name == "lsa" and Path(ready).is_file():
+        return Index.load(Path(ready))
+    return Index(load_folder(Path(os.getenv("CORPUS", ROOT / "data/corpus"))), embedder, cache=True)
 
 
 class Limiter:
@@ -70,7 +79,7 @@ async def lifespan(app: FastAPI):
     llm.load_env_file()
     s.model = llm.from_env()
     s.embedder = make_embedder()
-    s.demo = Index(load_folder(Path(os.getenv("CORPUS", ROOT / "data/corpus"))), s.embedder, cache=True)
+    s.demo = demo_index(s.embedder)
     s.uploads = Collections()
     s.limiter = Limiter(int(os.getenv("MODEL_PER_MINUTE", "10")), int(os.getenv("MODEL_PER_DAY", "200")))
     s.build = threading.Semaphore(1)  # one upload is indexed at a time, to bound memory
@@ -130,7 +139,7 @@ def upload(request: Request, files: list[UploadFile] = File(...)):
                 raise HTTPException(400, f"{name}: {e}") from e
             names.append(name)
         if len(chunks) > MAX_CHUNKS:
-            raise HTTPException(413, "These documents are too long for this demo.")
+            raise HTTPException(413, "These documents are too long for this demo. Try a shorter file.")
         # LSA learns from its documents, so each collection needs its own.
         index = Index(chunks, s.embedder if isinstance(s.embedder, BgeEmbedder) else make_embedder("lsa"))
     finally:
