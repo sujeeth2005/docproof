@@ -102,8 +102,9 @@ pip install -r requirements.txt
 uvicorn docproof.api:app
 ```
 
-Open http://localhost:8000. To connect a model, set `LLM_API_KEY`,
-`LLM_BASE_URL` and `LLM_MODEL` (see `.env.example`). Any service with an
+Open http://localhost:8000. To connect a model, copy
+`.env.example` to `.env` and fill in the first three lines. `.env` is ignored
+by Git. Any service with an
 OpenAI-style chat endpoint works. `python scripts/check_models.py` shows which
 models your key can use right now.
 

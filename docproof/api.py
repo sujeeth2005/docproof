@@ -67,6 +67,7 @@ class Collections:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     s = app.state
+    llm.load_env_file()
     s.model = llm.from_env()
     s.embedder = make_embedder()
     s.demo = Index(load_folder(Path(os.getenv("CORPUS", ROOT / "data/corpus"))), s.embedder)

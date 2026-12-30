@@ -181,6 +181,15 @@ def test_busy_model_is_tried_again_but_a_bad_key_is_not():
     assert len(calls) == 1 and "sk-secret" not in str(e.value)
 
 
+def test_env_file_fills_gaps_but_does_not_override(tmp_path, monkeypatch):
+    f = tmp_path / ".env"
+    f.write_text("# note\nLLM_API_KEY=from-file\nLLM_MODEL='file-model'\nLLM_BASE_URL=\n")
+    monkeypatch.setattr(llm, "ENV_FILE", f)
+    monkeypatch.setattr(llm.os, "environ", env := {"LLM_MODEL": "from-shell"})
+    llm.load_env_file()
+    assert env == {"LLM_API_KEY": "from-file", "LLM_MODEL": "from-shell"}
+
+
 def test_half_configured_model_is_an_error(monkeypatch):
     monkeypatch.setenv("LLM_API_KEY", "x")
     monkeypatch.delenv("LLM_BASE_URL", raising=False)
@@ -191,6 +200,7 @@ def test_half_configured_model_is_an_error(monkeypatch):
 # --- API --------------------------------------------------------------------
 @pytest.fixture
 def client(tmp_path, monkeypatch):
+    monkeypatch.setattr(llm, "ENV_FILE", tmp_path / "none")  # never use a real key in tests
     for k in ("LLM_API_KEY", "LLM_BASE_URL", "LLM_MODEL"):
         monkeypatch.delenv(k, raising=False)
     (tmp_path / "leave.md").write_text(HANDBOOK)

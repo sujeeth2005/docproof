@@ -1,10 +1,12 @@
 """Optional model. Works with any service that speaks the OpenAI chat format."""
 import os
 import time
+from pathlib import Path
 
 import httpx
 
 
+ENV_FILE = Path(__file__).resolve().parent.parent / ".env"
 BUSY = {429, 500, 502, 503, 504}  # worth trying again
 
 
@@ -57,6 +59,17 @@ class ChatModel:
         if not text:
             raise ModelError("model returned no text")
         return text
+
+
+def load_env_file() -> None:
+    """Read settings from .env. Real environment variables win."""
+    if not ENV_FILE.is_file():
+        return
+    for line in ENV_FILE.read_text(encoding="utf-8-sig").splitlines():
+        name, eq, value = line.partition("=")
+        name, value = name.strip(), value.strip().strip("\"'")
+        if eq and value and not name.startswith("#"):
+            os.environ.setdefault(name, value)
 
 
 def from_env() -> ChatModel | None:

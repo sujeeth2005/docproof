@@ -111,6 +111,7 @@ def main() -> int:
     p.add_argument("--min-hit5", type=float, default=0)
     p.add_argument("-v", "--verbose", action="store_true")
     a = p.parse_args()
+    llm.load_env_file()
     chunks = load_folder(ROOT / "data/corpus")
     index = Index(chunks, make_embedder(a.embedder))
     if a.llm:
